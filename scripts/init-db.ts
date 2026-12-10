@@ -8,9 +8,10 @@ const initializeDatabase = async () => {
         name VARCHAR(255) NOT NULL,
         email VARCHAR(255) NOT NULL UNIQUE,
         password VARCHAR(255) NOT NULL,
-        role VARCHAR(50) NOT NULL DEFAULT 'contributor',
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        role VARCHAR(50) NOT NULL DEFAULT 'contributor'
+          CHECK (role IN ('contributor', 'maintainer')),
+        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
       );
     `);
 
@@ -18,18 +19,20 @@ const initializeDatabase = async () => {
       CREATE TABLE IF NOT EXISTS issues (
         id SERIAL PRIMARY KEY,
         title VARCHAR(150) NOT NULL,
-        description TEXT NOT NULL,
-        type VARCHAR(50) NOT NULL,
-        status VARCHAR(50) NOT NULL DEFAULT 'open',
-        reporter_id INTEGER NOT NULL,
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        description TEXT NOT NULL CHECK (char_length(description) >= 20),
+        type VARCHAR(50) NOT NULL CHECK (type IN ('bug', 'feature_request')),
+        status VARCHAR(50) NOT NULL DEFAULT 'open'
+          CHECK (status IN ('open', 'in_progress', 'resolved')),
+        reporter_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
       );
     `);
 
     await pool.query(`
       CREATE INDEX IF NOT EXISTS idx_issues_type ON issues(type);
       CREATE INDEX IF NOT EXISTS idx_issues_status ON issues(status);
+      CREATE INDEX IF NOT EXISTS idx_issues_reporter_id ON issues(reporter_id);
       CREATE INDEX IF NOT EXISTS idx_issues_created_at ON issues(created_at DESC);
     `);
 

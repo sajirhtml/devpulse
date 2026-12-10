@@ -3,16 +3,34 @@ export type ValidationResult = {
   errors: string[];
 };
 
-const isValidEmail = (email: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+export const USER_ROLES = ['contributor', 'maintainer'] as const;
+export const ISSUE_TYPES = ['bug', 'feature_request'] as const;
+export const ISSUE_STATUSES = ['open', 'in_progress', 'resolved'] as const;
 
-export const validateSignupInput = (input: any): ValidationResult => {
+export const TITLE_MAX_LENGTH = 150;
+export const DESCRIPTION_MIN_LENGTH = 20;
+
+type Input = Record<string, unknown> | null | undefined;
+
+const isValidEmail = (email: unknown) => typeof email === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+const isOneOf = (list: readonly string[], value: unknown) => typeof value === 'string' && list.includes(value);
+const trimmedLength = (value: unknown) => String(value).trim().length;
+
+/** Parses a route id. Returns null for anything that is not a positive integer. */
+export const parseId = (value: unknown): number | null => {
+  if (typeof value !== 'string' || !/^\d+$/.test(value)) return null;
+  const id = Number(value);
+  return Number.isSafeInteger(id) && id > 0 ? id : null;
+};
+
+export const validateSignupInput = (input: Input): ValidationResult => {
   const errors: string[] = [];
 
-  if (!input?.name || String(input.name).trim().length < 2) {
+  if (!input?.name || trimmedLength(input.name) < 2) {
     errors.push('name is required and must be at least 2 characters');
   }
 
-  if (!input?.email || !isValidEmail(input.email)) {
+  if (!isValidEmail(input?.email)) {
     errors.push('email is required and must be a valid email');
   }
 
@@ -20,47 +38,47 @@ export const validateSignupInput = (input: any): ValidationResult => {
     errors.push('password is required and must be at least 6 characters');
   }
 
-  if (input?.role && !['contributor', 'maintainer'].includes(input.role)) {
+  if (input?.role && !isOneOf(USER_ROLES, input.role)) {
     errors.push('role must be contributor or maintainer');
   }
 
   return { isValid: errors.length === 0, errors };
 };
 
-export const validateCreateIssueInput = (input: any): ValidationResult => {
+export const validateCreateIssueInput = (input: Input): ValidationResult => {
   const errors: string[] = [];
 
-  if (!input?.title || String(input.title).trim().length < 1 || String(input.title).trim().length > 150) {
-    errors.push('title is required and must be 1-150 characters');
+  if (!input?.title || trimmedLength(input.title) < 1 || trimmedLength(input.title) > TITLE_MAX_LENGTH) {
+    errors.push(`title is required and must be 1-${TITLE_MAX_LENGTH} characters`);
   }
 
-  if (!input?.description || String(input.description).trim().length < 20) {
-    errors.push('description is required and must be at least 20 characters');
+  if (!input?.description || trimmedLength(input.description) < DESCRIPTION_MIN_LENGTH) {
+    errors.push(`description is required and must be at least ${DESCRIPTION_MIN_LENGTH} characters`);
   }
 
-  if (!input?.type || !['bug', 'feature_request'].includes(input.type)) {
+  if (!isOneOf(ISSUE_TYPES, input?.type)) {
     errors.push('type must be bug or feature_request');
   }
 
   return { isValid: errors.length === 0, errors };
 };
 
-export const validateUpdateIssueInput = (input: any): ValidationResult => {
+export const validateUpdateIssueInput = (input: Input): ValidationResult => {
   const errors: string[] = [];
 
-  if (input?.title !== undefined && (String(input.title).trim().length < 1 || String(input.title).trim().length > 150)) {
-    errors.push('title must be 1-150 characters');
+  if (input?.title !== undefined && (trimmedLength(input.title) < 1 || trimmedLength(input.title) > TITLE_MAX_LENGTH)) {
+    errors.push(`title must be 1-${TITLE_MAX_LENGTH} characters`);
   }
 
-  if (input?.description !== undefined && String(input.description).trim().length < 20) {
-    errors.push('description must be at least 20 characters');
+  if (input?.description !== undefined && trimmedLength(input.description) < DESCRIPTION_MIN_LENGTH) {
+    errors.push(`description must be at least ${DESCRIPTION_MIN_LENGTH} characters`);
   }
 
-  if (input?.type !== undefined && !['bug', 'feature_request'].includes(input.type)) {
+  if (input?.type !== undefined && !isOneOf(ISSUE_TYPES, input.type)) {
     errors.push('type must be bug or feature_request');
   }
 
-  if (input?.status !== undefined && !['open', 'in_progress', 'resolved'].includes(input.status)) {
+  if (input?.status !== undefined && !isOneOf(ISSUE_STATUSES, input.status)) {
     errors.push('status must be open, in_progress, or resolved');
   }
 

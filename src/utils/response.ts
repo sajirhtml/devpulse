@@ -1,15 +1,15 @@
-export const sendSuccess = (res: any, statusCode: number, message: string, data?: any) => {
-  return res.status(statusCode).json({
+import type { Response } from 'express';
+
+export const sendSuccess = <T>(res: Response, statusCode: number, message: string, data?: T) =>
+  res.status(statusCode).json({
     success: true,
     message,
-    data
+    data,
   });
-};
 
-export const sendError = (res: any, statusCode: number, message: string, errors?: any) => {
-  return res.status(statusCode).json({
+export const sendError = (res: Response, statusCode: number, message: string, errors?: unknown) =>
+  res.status(statusCode).json({
     success: false,
     message,
-    errors
+    errors,
   });
-};

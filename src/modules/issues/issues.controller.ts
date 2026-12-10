@@ -1,10 +1,33 @@
-import { Response } from 'express';
+import type { Request, Response } from 'express';
 import pool from '../../config/database';
-import { AuthenticatedRequest } from '../../middleware/auth';
+import type { AuthenticatedRequest } from '../../middleware/auth';
+import { asyncHandler } from '../../utils/asyncHandler';
 import { sendError, sendSuccess } from '../../utils/response';
-import { validateCreateIssueInput, validateUpdateIssueInput } from '../../utils/validation';
+import {
+  ISSUE_STATUSES,
+  ISSUE_TYPES,
+  parseId,
+  validateCreateIssueInput,
+  validateUpdateIssueInput,
+} from '../../utils/validation';
 
-const issueShape = (row: any) => ({
+interface IssueRow {
+  id: number;
+  title: string;
+  description: string;
+  type: string;
+  status: string;
+  reporter_id: number;
+  created_at: Date;
+  updated_at: Date;
+}
+
+interface IssueWithReporterRow extends IssueRow {
+  reporter_name: string | null;
+  reporter_role: string | null;
+}
+
+const issueShape = (row: IssueRow) => ({
   id: row.id,
   title: row.title,
   description: row.description,
@@ -12,151 +35,147 @@ const issueShape = (row: any) => ({
   status: row.status,
   reporter_id: row.reporter_id,
   created_at: row.created_at,
-  updated_at: row.updated_at
+  updated_at: row.updated_at,
 });
 
-export const createIssue = async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    const validation = validateCreateIssueInput(req.body);
-    if (!validation.isValid) {
-      return sendError(res, 400, 'Validation failed', validation.errors.join(', '));
-    }
+const issueWithReporterShape = (row: IssueWithReporterRow) => ({
+  ...issueShape(row),
+  reporter:
+    row.reporter_name === null ? null : { id: row.reporter_id, name: row.reporter_name, role: row.reporter_role },
+});
 
-    const { title, description, type } = req.body;
-    const result = await pool.query(
-      'INSERT INTO issues (title, description, type, status, reporter_id) VALUES ($1, $2, $3, $4, $5) RETURNING *',
-      [title, description, type, 'open', req.user?.id]
-    );
+// One query with a JOIN instead of one extra user lookup per issue (avoids the N+1 problem).
+const SELECT_ISSUES_WITH_REPORTER = `
+  SELECT i.*, u.name AS reporter_name, u.role AS reporter_role
+  FROM issues i
+  LEFT JOIN users u ON u.id = i.reporter_id`;
 
-    return sendSuccess(res, 201, 'Issue created successfully', issueShape(result.rows[0]));
-  } catch (error: any) {
-    console.error(error);
-    return sendError(res, 500, 'An error occurred', error.message);
+const UPDATABLE_FIELDS = ['title', 'description', 'type', 'status'] as const;
+
+export const createIssue = asyncHandler<AuthenticatedRequest>(async (req, res) => {
+  const validation = validateCreateIssueInput(req.body);
+  if (!validation.isValid) {
+    return sendError(res, 400, 'Validation failed', validation.errors.join(', '));
   }
-};
 
-export const getIssues = async (req: any, res: Response) => {
-  try {
-    const { sort = 'newest', type, status } = req.query;
-    let query = 'SELECT * FROM issues WHERE 1=1';
-    const params: any[] = [];
+  const { title, description, type } = req.body;
+  const result = await pool.query<IssueRow>(
+    'INSERT INTO issues (title, description, type, status, reporter_id) VALUES ($1, $2, $3, $4, $5) RETURNING *',
+    [title, description, type, 'open', req.user?.id],
+  );
 
-    if (type) {
-      params.push(type);
-      query += ` AND type = $${params.length}`;
-    }
+  return sendSuccess(res, 201, 'Issue created successfully', issueShape(result.rows[0]));
+});
 
-    if (status) {
-      params.push(status);
-      query += ` AND status = $${params.length}`;
-    }
+export const getIssues = asyncHandler(async (req: Request, res: Response) => {
+  const { sort = 'newest', type, status } = req.query;
 
-    if (sort === 'oldest') {
-      query += ' ORDER BY created_at ASC';
-    } else {
-      query += ' ORDER BY created_at DESC';
-    }
-
-    const issuesResult = await pool.query(query, params);
-    const responseData = await Promise.all(
-      issuesResult.rows.map(async (issue: any) => {
-        const reporterResult = await pool.query('SELECT id, name, role FROM users WHERE id = $1', [issue.reporter_id]);
-        return {
-          ...issueShape(issue),
-          reporter: reporterResult.rows[0] || null
-        };
-      })
-    );
-
-    return sendSuccess(res, 200, 'Issues fetched successfully', responseData);
-  } catch (error: any) {
-    console.error(error);
-    return sendError(res, 500, 'An error occurred', error.message);
+  if (sort !== 'newest' && sort !== 'oldest') {
+    return sendError(res, 400, 'sort must be newest or oldest');
   }
-};
-
-export const getIssueById = async (req: any, res: Response) => {
-  try {
-    const issueResult = await pool.query('SELECT * FROM issues WHERE id = $1', [req.params.id]);
-    if (issueResult.rows.length === 0) {
-      return sendError(res, 404, 'Issue not found');
-    }
-
-    const reporterResult = await pool.query('SELECT id, name, role FROM users WHERE id = $1', [issueResult.rows[0].reporter_id]);
-    const issue = {
-      ...issueShape(issueResult.rows[0]),
-      reporter: reporterResult.rows[0] || null
-    };
-
-    return sendSuccess(res, 200, 'Issue fetched successfully', issue);
-  } catch (error: any) {
-    console.error(error);
-    return sendError(res, 500, 'An error occurred', error.message);
+  if (type !== undefined && !ISSUE_TYPES.includes(type as never)) {
+    return sendError(res, 400, `type must be one of: ${ISSUE_TYPES.join(', ')}`);
   }
-};
-
-export const updateIssue = async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    const validation = validateUpdateIssueInput(req.body);
-    if (!validation.isValid) {
-      return sendError(res, 400, 'Validation failed', validation.errors.join(', '));
-    }
-
-    const issueResult = await pool.query('SELECT * FROM issues WHERE id = $1', [req.params.id]);
-    if (issueResult.rows.length === 0) {
-      return sendError(res, 404, 'Issue not found');
-    }
-
-    const issue = issueResult.rows[0];
-    if (req.user?.role !== 'maintainer') {
-      if (issue.reporter_id !== req.user?.id || issue.status !== 'open') {
-        return sendError(res, 403, 'You are not allowed to update this issue');
-      }
-    }
-
-    const fields: string[] = [];
-    const values: any[] = [];
-    const allowedFields = ['title', 'description', 'type', 'status'];
-
-    allowedFields.forEach((field) => {
-      if (req.body[field] !== undefined) {
-        fields.push(`${field} = $${fields.length + 1}`);
-        values.push(req.body[field]);
-      }
-    });
-
-    if (fields.length === 0) {
-      return sendSuccess(res, 200, 'Issue updated successfully', issueShape(issue));
-    }
-
-    values.push(req.params.id);
-    const updatedIssue = await pool.query(
-      `UPDATE issues SET ${fields.join(', ')} WHERE id = $${values.length} RETURNING *`,
-      values
-    );
-
-    return sendSuccess(res, 200, 'Issue updated successfully', issueShape(updatedIssue.rows[0]));
-  } catch (error: any) {
-    console.error(error);
-    return sendError(res, 500, 'An error occurred', error.message);
+  if (status !== undefined && !ISSUE_STATUSES.includes(status as never)) {
+    return sendError(res, 400, `status must be one of: ${ISSUE_STATUSES.join(', ')}`);
   }
-};
 
-export const deleteIssue = async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    if (req.user?.role !== 'maintainer') {
-      return sendError(res, 403, 'Only maintainers can delete issues');
-    }
+  const conditions: string[] = [];
+  const params: unknown[] = [];
 
-    const issueResult = await pool.query('SELECT * FROM issues WHERE id = $1', [req.params.id]);
-    if (issueResult.rows.length === 0) {
-      return sendError(res, 404, 'Issue not found');
-    }
-
-    await pool.query('DELETE FROM issues WHERE id = $1', [req.params.id]);
-    return sendSuccess(res, 200, 'Issue deleted successfully');
-  } catch (error: any) {
-    console.error(error);
-    return sendError(res, 500, 'An error occurred', error.message);
+  if (type) {
+    params.push(type);
+    conditions.push(`i.type = $${params.length}`);
   }
-};
+  if (status) {
+    params.push(status);
+    conditions.push(`i.status = $${params.length}`);
+  }
+
+  const where = conditions.length ? ` WHERE ${conditions.join(' AND ')}` : '';
+  const order = sort === 'oldest' ? 'ASC' : 'DESC';
+  const result = await pool.query<IssueWithReporterRow>(
+    `${SELECT_ISSUES_WITH_REPORTER}${where} ORDER BY i.created_at ${order}`,
+    params,
+  );
+
+  return sendSuccess(res, 200, 'Issues fetched successfully', result.rows.map(issueWithReporterShape));
+});
+
+export const getIssueById = asyncHandler(async (req: Request, res: Response) => {
+  const id = parseId(req.params.id);
+  if (id === null) {
+    return sendError(res, 400, 'Issue id must be a positive integer');
+  }
+
+  const result = await pool.query<IssueWithReporterRow>(`${SELECT_ISSUES_WITH_REPORTER} WHERE i.id = $1`, [id]);
+  if (result.rows.length === 0) {
+    return sendError(res, 404, 'Issue not found');
+  }
+
+  return sendSuccess(res, 200, 'Issue fetched successfully', issueWithReporterShape(result.rows[0]));
+});
+
+export const updateIssue = asyncHandler<AuthenticatedRequest>(async (req, res) => {
+  const id = parseId(req.params.id);
+  if (id === null) {
+    return sendError(res, 400, 'Issue id must be a positive integer');
+  }
+
+  const validation = validateUpdateIssueInput(req.body);
+  if (!validation.isValid) {
+    return sendError(res, 400, 'Validation failed', validation.errors.join(', '));
+  }
+
+  const issueResult = await pool.query<IssueRow>('SELECT * FROM issues WHERE id = $1', [id]);
+  if (issueResult.rows.length === 0) {
+    return sendError(res, 404, 'Issue not found');
+  }
+
+  const issue = issueResult.rows[0];
+  if (req.user?.role !== 'maintainer') {
+    if (issue.reporter_id !== req.user?.id || issue.status !== 'open') {
+      return sendError(res, 403, 'You are not allowed to update this issue');
+    }
+  }
+
+  const assignments: string[] = [];
+  const values: unknown[] = [];
+
+  for (const field of UPDATABLE_FIELDS) {
+    if (req.body?.[field] !== undefined) {
+      values.push(req.body[field]);
+      assignments.push(`${field} = $${values.length}`);
+    }
+  }
+
+  if (assignments.length === 0) {
+    return sendSuccess(res, 200, 'Issue updated successfully', issueShape(issue));
+  }
+
+  values.push(id);
+  const updated = await pool.query<IssueRow>(
+    `UPDATE issues SET ${assignments.join(', ')}, updated_at = CURRENT_TIMESTAMP WHERE id = $${values.length} RETURNING *`,
+    values,
+  );
+
+  return sendSuccess(res, 200, 'Issue updated successfully', issueShape(updated.rows[0]));
+});
+
+export const deleteIssue = asyncHandler<AuthenticatedRequest>(async (req, res) => {
+  if (req.user?.role !== 'maintainer') {
+    return sendError(res, 403, 'Only maintainers can delete issues');
+  }
+
+  const id = parseId(req.params.id);
+  if (id === null) {
+    return sendError(res, 400, 'Issue id must be a positive integer');
+  }
+
+  const result = await pool.query('DELETE FROM issues WHERE id = $1', [id]);
+  if (result.rowCount === 0) {
+    return sendError(res, 404, 'Issue not found');
+  }
+
+  return sendSuccess(res, 200, 'Issue deleted successfully');
+});
