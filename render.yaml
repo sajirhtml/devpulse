@@ -3,17 +3,20 @@ services:
     name: devpulse-api
     runtime: node
     plan: free
-    buildCommand: npm ci && npm run build
+    # Dev dependencies (TypeScript) are needed to build, even with NODE_ENV=production.
+    buildCommand: npm ci --include=dev && npm run build
     startCommand: npm start
     healthCheckPath: /health
     envVars:
       - key: NODE_ENV
         value: production
+      - key: NODE_VERSION
+        value: '22'
+      # Postgres connection string, e.g. from a free Neon project (neon.tech).
+      # Render asks for this value when the blueprint is applied.
       - key: DATABASE_URL
         sync: false
       - key: JWT_SECRET
         generateValue: true
       - key: JWT_EXPIRY
         value: 7d
-      - key: CORS_ORIGIN
-        sync: false
