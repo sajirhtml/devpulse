@@ -31,7 +31,7 @@ cd devpulse
 npm install
 
 cp .env.example .env    # then set DATABASE_URL and JWT_SECRET
-npm run db:init         # create tables, constraints and indexes
+npm run db:init         # create tables (the server also does this on startup)
 npm run dev             # http://localhost:5000, docs at http://localhost:5000/docs
 ```
 
@@ -129,9 +129,11 @@ tests/                      API and validation tests (node:test + supertest)
 
 ## Deployment
 
-**Render:** the included [`render.yaml`](render.yaml) blueprint sets the build command, start command and health check, and generates `JWT_SECRET` for you. Set `DATABASE_URL` and `CORS_ORIGIN` in the dashboard, then run `npm run db:init` once against the production database.
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/sajirhtml/devpulse)
 
-**Vercel:** [`vercel.json`](vercel.json) runs the app as a serverless function. Import the repo, then set `DATABASE_URL`, `JWT_SECRET` and `CORS_ORIGIN`.
+**Render:** the [`render.yaml`](render.yaml) blueprint creates the web service and a Postgres database, connects them, and generates `JWT_SECRET`. The server creates its tables on startup, so no manual setup is needed. To allow a browser frontend on another domain, set `CORS_ORIGIN` in the dashboard.
+
+**Vercel:** [`vercel.json`](vercel.json) runs the app as a serverless function. Import the repo, set `DATABASE_URL`, `JWT_SECRET` and `CORS_ORIGIN`, then run `npm run db:init` once against the database.
 
 ## License
 

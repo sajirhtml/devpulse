@@ -1,19 +1,31 @@
+databases:
+  - name: devpulse-db
+    plan: free
+    databaseName: devpulse
+    user: devpulse
+
 services:
   - type: web
     name: devpulse-api
     runtime: node
     plan: free
-    buildCommand: npm ci && npm run build
+    # Dev dependencies (TypeScript) are needed to build, even with NODE_ENV=production.
+    buildCommand: npm ci --include=dev && npm run build
     startCommand: npm start
     healthCheckPath: /health
     envVars:
       - key: NODE_ENV
         value: production
+      - key: NODE_VERSION
+        value: '22'
       - key: DATABASE_URL
-        sync: false
+        fromDatabase:
+          name: devpulse-db
+          property: connectionString
+      # The internal connection string stays on Render's private network.
+      - key: DATABASE_SSL
+        value: 'false'
       - key: JWT_SECRET
         generateValue: true
       - key: JWT_EXPIRY
         value: 7d
-      - key: CORS_ORIGIN
-        sync: false
