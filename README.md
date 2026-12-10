@@ -1,436 +1,138 @@
-# 🚼 DevPulse - Issue & Feature Tracker API
+# DevPulse
 
-A collaborative platform for software teams to report bugs, suggest features, and coordinate resolutions.
+[![CI](https://github.com/sajirhtml/devpulse/actions/workflows/ci.yml/badge.svg)](https://github.com/sajirhtml/devpulse/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)
+![Node.js](https://img.shields.io/badge/Node.js-22%2B-339933?logo=node.js&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169E1?logo=postgresql&logoColor=white)
 
-## 📋 Features
+A REST API that lets software teams report bugs, request features, and track them to resolution. It has JWT authentication, role-based access control, and interactive OpenAPI documentation.
 
-- ✅ User authentication with JWT tokens
-- ✅ Two user roles: Contributor and Maintainer
-- ✅ Create, read, update, and delete issues
-- ✅ Filter issues by type and status
-- ✅ Sort issues by date (newest/oldest)
-- ✅ Secure password hashing with bcrypt
-- ✅ Role-based access control
-- ✅ RESTful API design
+Built with **TypeScript**, **Express** and **PostgreSQL**. It uses raw parameterized SQL and no ORM.
 
-## 🛠️ Technology Stack
+## Features
 
-- **Runtime**: Node.js 24.x+
-- **Language**: TypeScript 5.3+
-- **Framework**: Express.js 4.18+
-- **Database**: PostgreSQL
-- **Authentication**: JWT (JSON Web Tokens)
-- **Password Hashing**: bcrypt
+- **Authentication:** signup and login with bcrypt-hashed passwords and JWTs
+- **Role-based access control:** two roles with different permissions
+  - _Contributors_ report issues and can edit their own while they are still `open`
+  - _Maintainers_ can edit any issue, move it through `open` → `in_progress` → `resolved`, and delete it
+- **Filtering and sorting:** filter issues by type and status, sort newest or oldest first
+- **Interactive API docs:** Swagger UI at `/docs`, raw spec at `/openapi.json`
+- **Consistent errors:** every response uses the same `{ success, message, data | errors }` envelope
+- **Tested:** 34 tests run against an in-memory fake database, so CI needs no Postgres
 
-## 📦 Prerequisites
+## Quick start
 
-Before you begin, ensure you have:
-
-- Node.js 24.x or higher installed
-- PostgreSQL database running locally or in the cloud
-- npm or yarn package manager
-
-## 🚀 Quick Start
-
-### 1. Clone & Install
+**Prerequisites:** Node.js 22+ and a PostgreSQL database (local, or hosted on Neon, Supabase, etc.).
 
 ```bash
-# Clone the repository
-git clone https://github.com/yourusername/devpulse.git
+git clone https://github.com/sajirhtml/devpulse.git
 cd devpulse
-
-# Install dependencies
 npm install
+
+cp .env.example .env    # then set DATABASE_URL and JWT_SECRET
+npm run db:init         # create tables, constraints and indexes
+npm run dev             # http://localhost:5000, docs at http://localhost:5000/docs
 ```
 
-### 2. Environment Setup
+### Environment variables
 
-Copy `.env.example` to `.env` and fill in your database credentials:
+| Variable       | Required | Description                                                          |
+| -------------- | -------- | -------------------------------------------------------------------- |
+| `DATABASE_URL` | yes\*    | Postgres connection string (\*or set `DB_HOST`, `DB_NAME`, etc.)     |
+| `JWT_SECRET`   | yes      | Secret used to sign tokens. The server will not start without it.    |
+| `JWT_EXPIRY`   | no       | Token lifetime, default `7d`                                         |
+| `CORS_ORIGIN`  | no       | Comma-separated allowed origins, default `localhost:3000` and `5173` |
+| `PORT`         | no       | Default `5000`                                                       |
+
+## API overview
+
+Full request and response schemas are in the interactive docs at **`/docs`**.
+
+| Method   | Endpoint           | Auth                | Description                                      |
+| -------- | ------------------ | ------------------- | ------------------------------------------------ |
+| `POST`   | `/api/auth/signup` | none                | Register (`role` defaults to `contributor`)      |
+| `POST`   | `/api/auth/login`  | none                | Log in and receive a JWT                         |
+| `GET`    | `/api/issues`      | none                | List issues: `?type=bug&status=open&sort=oldest` |
+| `GET`    | `/api/issues/:id`  | none                | Get one issue with its reporter                  |
+| `POST`   | `/api/issues`      | any user            | Create an issue                                  |
+| `PATCH`  | `/api/issues/:id`  | owner or maintainer | Update title, description, type or status        |
+| `DELETE` | `/api/issues/:id`  | maintainer          | Delete an issue                                  |
+
+Authenticated requests send the token as `Authorization: Bearer <token>`.
 
 ```bash
-cp .env.example .env
+# Log in, then create an issue
+TOKEN=$(curl -s localhost:5000/api/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"jane@example.com","password":"secret123"}' | jq -r .data.token)
+
+curl localhost:5000/api/issues \
+  -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"title":"Crash on save","description":"The editor crashes every time I save a file.","type":"bug"}'
 ```
 
-**Edit `.env`:**
+## Design decisions
 
-```env
-DB_HOST=localhost
-DB_PORT=5432
-DB_NAME=devpulse
-DB_USER=postgres
-DB_PASSWORD=your_password
-PORT=5000
-NODE_ENV=development
-JWT_SECRET=your_super_secret_key_change_this_in_production
-JWT_EXPIRY=7d
-```
+- **Modular structure.** Each feature (`auth`, `issues`) owns its routes and controller. Cross-cutting concerns (auth, errors, validation) live in `middleware/` and `utils/`, so adding a module doesn't touch existing ones.
+- **No N+1 queries.** Listing issues fetches each reporter with a single `LEFT JOIN`, not one extra query per issue. A test checks that exactly one query runs.
+- **Defense in depth.** Input is validated in the API, and the database enforces the same rules again with `CHECK` constraints, a foreign key, and a unique email index.
+- **Safe failure modes.** All SQL is parameterized. A central error handler logs details on the server and returns a generic `500` to the client, so SQL errors never leak. A missing `JWT_SECRET` stops startup instead of falling back to a default.
+- **Testable without a database.** Tests replace `pool.query` with a fake and drive the real Express app through `supertest`. This covers routing, auth, permissions and query shape in a few seconds.
 
-### 3. Initialize Database
-
-Create the tables and indexes:
-
-```bash
-npx ts-node scripts/init-db.ts
-```
-
-This will create:
-- `users` table (with auto-incrementing ID, email uniqueness constraint)
-- `issues` table (with type and status enums)
-- Performance indexes
-
-### 4. Start Development Server
-
-```bash
-npm run dev
-```
-
-Server will run at `http://localhost:5000`
-
-## 🌐 API Endpoints
-
-### Authentication Module
-
-#### 1️⃣ User Registration
-
-```http
-POST /api/auth/signup
-Content-Type: application/json
-
-{
-  "name": "John Doe",
-  "email": "john.doe@devpulse.com",
-  "password": "securePassword123",
-  "role": "contributor"
-}
-```
-
-**Response (201 Created):**
-
-```json
-{
-  "success": true,
-  "message": "User registered successfully",
-  "data": {
-    "id": 1,
-    "name": "John Doe",
-    "email": "john.doe@devpulse.com",
-    "role": "contributor",
-    "created_at": "2026-01-20T09:00:00Z",
-    "updated_at": "2026-01-20T09:00:00Z"
-  }
-}
-```
-
-#### 2️⃣ User Login
-
-```http
-POST /api/auth/login
-Content-Type: application/json
-
-{
-  "email": "john.doe@devpulse.com",
-  "password": "securePassword123"
-}
-```
-
-**Response (200 OK):**
-
-```json
-{
-  "success": true,
-  "message": "Login successful",
-  "data": {
-    "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
-    "user": {
-      "id": 1,
-      "name": "John Doe",
-      "email": "john.doe@devpulse.com",
-      "role": "contributor",
-      "created_at": "2026-01-20T09:00:00Z",
-      "updated_at": "2026-01-20T09:00:00Z"
-    }
-  }
-}
-```
-
-### Issues Module
-
-#### 3️⃣ Create Issue (Authenticated)
-
-```http
-POST /api/issues
-Authorization: <JWT_TOKEN>
-Content-Type: application/json
-
-{
-  "title": "Database connection timeout under load",
-  "description": "Pool exhausts after 50+ concurrent queries, causing 500 errors",
-  "type": "bug"
-}
-```
-
-**Response (201 Created):**
-
-```json
-{
-  "success": true,
-  "message": "Issue created successfully",
-  "data": {
-    "id": 45,
-    "title": "Database connection timeout under load",
-    "description": "Pool exhausts after 50+ concurrent queries, causing 500 errors",
-    "type": "bug",
-    "status": "open",
-    "reporter_id": 1,
-    "created_at": "2026-01-20T10:30:00Z",
-    "updated_at": "2026-01-20T10:30:00Z"
-  }
-}
-```
-
-#### 4️⃣ Get All Issues (Public)
-
-```http
-GET /api/issues?sort=newest&type=bug&status=open
-```
-
-**Query Parameters:**
-
-| Parameter | Values                            | Default  |
-| --------- | --------------------------------- | -------- |
-| `sort`    | `newest`, `oldest`                | `newest` |
-| `type`    | `bug`, `feature_request`          | (none)   |
-| `status`  | `open`, `in_progress`, `resolved` | (none)   |
-
-**Response (200 OK):**
-
-```json
-{
-  "success": true,
-  "data": [
-    {
-      "id": 45,
-      "title": "Database connection timeout under load",
-      "description": "Pool exhausts after 50+ concurrent queries, causing 500 errors",
-      "type": "bug",
-      "status": "open",
-      "reporter": {
-        "id": 1,
-        "name": "John Doe",
-        "role": "contributor"
-      },
-      "created_at": "2026-01-20T10:30:00Z",
-      "updated_at": "2026-01-20T14:45:00Z"
-    }
-  ]
-}
-```
-
-#### 5️⃣ Get Single Issue (Public)
-
-```http
-GET /api/issues/:id
-```
-
-**Response (200 OK):**
-
-```json
-{
-  "success": true,
-  "data": {
-    "id": 45,
-    "title": "Database connection timeout under load",
-    "description": "Pool exhausts after 50+ concurrent queries, causing 500 errors",
-    "type": "bug",
-    "status": "open",
-    "reporter": {
-      "id": 1,
-      "name": "John Doe",
-      "role": "contributor"
-    },
-    "created_at": "2026-01-20T10:30:00Z",
-    "updated_at": "2026-01-20T14:45:00Z"
-  }
-}
-```
-
-#### 6️⃣ Update Issue (Authenticated)
-
-**Access Rules:**
-- Maintainers: Can update any issue
-- Contributors: Can only update their own issues when status is `open`
-
-```http
-PATCH /api/issues/:id
-Authorization: <JWT_TOKEN>
-Content-Type: application/json
-
-{
-  "title": "Updated: Database pool exhaustion",
-  "status": "in_progress"
-}
-```
-
-**Response (200 OK):**
-
-```json
-{
-  "success": true,
-  "message": "Issue updated successfully",
-  "data": {
-    "id": 45,
-    "title": "Updated: Database pool exhaustion",
-    "description": "Pool exhausts after 50+ concurrent queries...",
-    "type": "bug",
-    "status": "in_progress",
-    "reporter_id": 1,
-    "created_at": "2026-01-20T10:30:00Z",
-    "updated_at": "2026-01-20T14:45:00Z"
-  }
-}
-```
-
-#### 7️⃣ Delete Issue (Maintainer Only)
-
-```http
-DELETE /api/issues/:id
-Authorization: <JWT_TOKEN>
-```
-
-**Response (200 OK):**
-
-```json
-{
-  "success": true,
-  "message": "Issue deleted successfully"
-}
-```
-
-## 🗄️ Database Schema
-
-### Users Table
-
-| Field      | Type      | Constraints                          |
-| ---------- | --------- | ------------------------------------ |
-| id         | SERIAL    | PRIMARY KEY, AUTO INCREMENT          |
-| name       | VARCHAR   | NOT NULL                             |
-| email      | VARCHAR   | NOT NULL, UNIQUE                     |
-| password   | VARCHAR   | NOT NULL (hashed)                    |
-| role       | VARCHAR   | DEFAULT 'contributor', CHECK enum    |
-| created_at | TIMESTAMP | DEFAULT CURRENT_TIMESTAMP            |
-| updated_at | TIMESTAMP | DEFAULT CURRENT_TIMESTAMP            |
-
-### Issues Table
-
-| Field       | Type      | Constraints                                |
-| ----------- | --------- | ------------------------------------------ |
-| id          | SERIAL    | PRIMARY KEY, AUTO INCREMENT                |
-| title       | VARCHAR   | NOT NULL, MAX 150 characters               |
-| description | TEXT      | NOT NULL, MIN 20 characters                |
-| type        | VARCHAR   | NOT NULL, CHECK ('bug', 'feature_request') |
-| status      | VARCHAR   | DEFAULT 'open', CHECK enum                 |
-| reporter_id | INTEGER   | NOT NULL (references user id)              |
-| created_at  | TIMESTAMP | DEFAULT CURRENT_TIMESTAMP                  |
-| updated_at  | TIMESTAMP | DEFAULT CURRENT_TIMESTAMP                  |
-
-## 🔐 Authentication
-
-The API uses JWT tokens for authentication. Include the token in the `Authorization` header:
-
-```http
-Authorization: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
-```
-
-Token contains: `id`, `name`, `email`, `role`
-
-## 📊 HTTP Status Codes
-
-| Code  | Status              | Usage                                    |
-| ----- | ------------------- | ---------------------------------------- |
-| `200` | OK                  | Successful GET, PATCH, DELETE            |
-| `201` | Created             | Successful POST (resource created)       |
-| `400` | Bad Request         | Validation errors, invalid input         |
-| `401` | Unauthorized        | Missing or invalid JWT token             |
-| `403` | Forbidden           | Valid token but insufficient permissions |
-| `404` | Not Found           | Requested resource doesn't exist         |
-| `409` | Conflict            | Business logic conflict                  |
-| `500` | Server Error        | Unexpected server error                  |
-
-## 📂 Project Structure
+## Database schema
 
 ```
-devpulse/
-├── src/
-│   ├── config/
-│   │   └── database.ts          # Database pool configuration
-│   ├── middleware/
-│   │   └── auth.ts              # JWT authentication middleware
-│   ├── modules/
-│   │   ├── auth/
-│   │   │   ├── auth.controller.ts
-│   │   │   └── auth.routes.ts
-│   │   └── issues/
-│   │       ├── issues.controller.ts
-│   │       └── issues.routes.ts
-│   ├── utils/
-│   │   ├── response.ts          # Response formatting utilities
-│   │   └── validation.ts        # Input validation functions
-│   ├── app.ts                   # Express app setup
-│   └── index.ts                 # Server entry point
-├── scripts/
-│   └── init-db.ts               # Database initialization
-├── .env.example                 # Environment variables template
-├── tsconfig.json                # TypeScript configuration
-├── package.json                 # Dependencies
-└── README.md                    # This file
+users                                   issues
+─────────────────────────────           ──────────────────────────────────────────────
+id          SERIAL PK                   id           SERIAL PK
+name        VARCHAR(255)                title        VARCHAR(150)
+email       VARCHAR(255) UNIQUE         description  TEXT  CHECK (length >= 20)
+password    VARCHAR(255)  (bcrypt)      type         'bug' | 'feature_request'
+role        'contributor' | 'maintainer'status       'open' | 'in_progress' | 'resolved'
+created_at  TIMESTAMPTZ                 reporter_id  INT → users(id) ON DELETE CASCADE
+updated_at  TIMESTAMPTZ                 created_at / updated_at  TIMESTAMPTZ
 ```
 
-## 🚀 Deployment
+Indexes on `issues(type)`, `issues(status)`, `issues(reporter_id)` and `issues(created_at DESC)` cover the filter and sort paths.
 
-### Deploy to Vercel
+## Project structure
 
-1. Push code to GitHub
-2. Connect to Vercel and deploy
-3. Set environment variables in Vercel dashboard
-4. Use PostgreSQL hosting (NeonDB, Supabase, ElephantSQL)
-
-### Deploy to Render
-
-1. Create new Web Service on Render
-2. Connect GitHub repository
-3. Set build command: `npm run build`
-4. Set start command: `npm start`
-5. Add environment variables
-6. Deploy!
-
-## 📝 Notes
-
-- Passwords are never returned in API responses
-- All timestamps are in ISO 8601 format (UTC)
-- Use raw SQL only - no query builders or ORMs
-- All endpoints validate input strictly
-- Role-based access control is enforced at the middleware level
-
-## 🐛 Error Handling
-
-All errors follow this format:
-
-```json
-{
-  "success": false,
-  "message": "Error description",
-  "errors": "Additional error details (optional)"
-}
+```
+src/
+├── app.ts                  Express app: middleware, routes, docs, error handling
+├── index.ts                Server entry point (startup checks, listen)
+├── config/                 Environment and database pool
+├── docs/openapi.ts         OpenAPI 3 spec served at /docs
+├── middleware/             JWT authentication, 404 and error handlers
+├── modules/
+│   ├── auth/               Signup and login
+│   └── issues/             Issue CRUD, filtering, permissions
+└── utils/                  Validation, response helpers, async wrapper
+scripts/init-db.ts          Creates tables, constraints and indexes
+tests/                      API and validation tests (node:test + supertest)
 ```
 
-## 📄 License
+## Scripts
 
-ISC
+| Command             | Description                            |
+| ------------------- | -------------------------------------- |
+| `npm run dev`       | Start with hot reload                  |
+| `npm run build`     | Compile TypeScript to `dist/`          |
+| `npm start`         | Run the compiled server                |
+| `npm run db:init`   | Create the database schema             |
+| `npm test`          | Run the test suite                     |
+| `npm run lint`      | Lint with ESLint                       |
+| `npm run typecheck` | Type-check everything, including tests |
+| `npm run format`    | Format with Prettier                   |
 
-## 👨‍💻 Support
+## Deployment
 
-For issues, questions, or contributions, please create an issue in the GitHub repository.
+**Render:** the included [`render.yaml`](render.yaml) blueprint sets the build command, start command and health check, and generates `JWT_SECRET` for you. Set `DATABASE_URL` and `CORS_ORIGIN` in the dashboard, then run `npm run db:init` once against the production database.
 
----
+**Vercel:** [`vercel.json`](vercel.json) runs the app as a serverless function. Import the repo, then set `DATABASE_URL`, `JWT_SECRET` and `CORS_ORIGIN`.
 
-**Built with ❤️ using Node.js, Express, and PostgreSQL**
+## License
+
+[MIT](LICENSE)

@@ -1,13 +1,40 @@
 {
   "name": "devpulse",
   "version": "1.0.0",
-  "description": "DevPulse issue tracker API",
+  "description": "REST API for tracking bugs and feature requests, with JWT auth and role-based access control. Built with TypeScript, Express and PostgreSQL.",
+  "author": "sajirhtml",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sajirhtml/devpulse.git"
+  },
+  "homepage": "https://github.com/sajirhtml/devpulse#readme",
+  "bugs": {
+    "url": "https://github.com/sajirhtml/devpulse/issues"
+  },
+  "keywords": [
+    "rest-api",
+    "express",
+    "typescript",
+    "postgresql",
+    "jwt",
+    "rbac",
+    "issue-tracker"
+  ],
   "main": "dist/index.js",
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "dev": "ts-node-dev --respawn --transpile-only src/index.ts",
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.build.json",
     "start": "node dist/index.js",
-    "test": "node --require ts-node/register/transpile-only --test tests/validation.test.ts"
+    "db:init": "ts-node --transpile-only scripts/init-db.ts",
+    "test": "node --require ts-node/register/transpile-only --test \"tests/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",
@@ -15,17 +42,27 @@
     "dotenv": "^16.4.1",
     "express": "^4.21.2",
     "jsonwebtoken": "^9.0.2",
-    "pg": "^8.9.0"
+    "pg": "^8.9.0",
+    "swagger-ui-express": "^5.0.1"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@types/bcryptjs": "^2.4.3",
     "@types/cors": "^2.8.5",
     "@types/express": "^5.0.1",
     "@types/jsonwebtoken": "^9.0.2",
     "@types/node": "^22.10.1",
     "@types/pg": "^8.11.0",
+    "@types/supertest": "^7.2.1",
+    "@types/swagger-ui-express": "^4.1.8",
+    "eslint": "^10.16.0",
+    "eslint-config-prettier": "^10.2.0",
+    "globals": "^17.15.0",
+    "prettier": "^3.10.2",
+    "supertest": "^7.3.2",
     "ts-node": "^10.9.2",
     "ts-node-dev": "^2.0.0",
-    "typescript": "^5.6.3"
+    "typescript": "^5.6.3",
+    "typescript-eslint": "^8.75.0"
   }
 }
