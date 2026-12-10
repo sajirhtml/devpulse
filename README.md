@@ -10,6 +10,8 @@ A REST API that lets software teams report bugs, request features, and track the
 
 Built with **TypeScript**, **Express** and **PostgreSQL**. It uses raw parameterized SQL and no ORM.
 
+**Live demo:** [devpulse-api-x899.onrender.com/docs](https://devpulse-api-x899.onrender.com/docs), interactive API docs where you can call every endpoint from the browser. It runs on Render's free plan, so the first request after a quiet period can take about a minute while the server wakes up.
+
 ## Features
 
 - **Authentication:** signup and login with bcrypt-hashed passwords and JWTs
@@ -19,7 +21,7 @@ Built with **TypeScript**, **Express** and **PostgreSQL**. It uses raw parameter
 - **Filtering and sorting:** filter issues by type and status, sort newest or oldest first
 - **Interactive API docs:** Swagger UI at `/docs`, raw spec at `/openapi.json`
 - **Consistent errors:** every response uses the same `{ success, message, data | errors }` envelope
-- **Tested:** 34 tests run against an in-memory fake database, so CI needs no Postgres
+- **Tested:** 39 tests run against an in-memory fake database, so CI needs no Postgres
 
 ## Quick start
 
@@ -37,13 +39,13 @@ npm run dev             # http://localhost:5000, docs at http://localhost:5000/d
 
 ### Environment variables
 
-| Variable       | Required | Description                                                          |
-| -------------- | -------- | -------------------------------------------------------------------- |
-| `DATABASE_URL` | yes\*    | Postgres connection string (\*or set `DB_HOST`, `DB_NAME`, etc.)     |
-| `JWT_SECRET`   | yes      | Secret used to sign tokens. The server will not start without it.    |
-| `JWT_EXPIRY`   | no       | Token lifetime, default `7d`                                         |
-| `CORS_ORIGIN`  | no       | Comma-separated allowed origins, default `localhost:3000` and `5173` |
-| `PORT`         | no       | Default `5000`                                                       |
+| Variable       | Required | Description                                                                               |
+| -------------- | -------- | ----------------------------------------------------------------------------------------- |
+| `DATABASE_URL` | yes\*    | Postgres connection string (\*or set `DB_HOST`, `DB_NAME`, etc.). Required in production. |
+| `JWT_SECRET`   | yes      | Secret used to sign tokens. The server will not start without it.                         |
+| `JWT_EXPIRY`   | no       | Token lifetime, default `7d`                                                              |
+| `CORS_ORIGIN`  | no       | Comma-separated allowed origins, default `localhost:3000` and `5173`                      |
+| `PORT`         | no       | Default `5000`                                                                            |
 
 ## API overview
 
