@@ -1,9 +1,3 @@
-databases:
-  - name: devpulse-db
-    plan: free
-    databaseName: devpulse
-    user: devpulse
-
 services:
   - type: web
     name: devpulse-api
@@ -18,13 +12,10 @@ services:
         value: production
       - key: NODE_VERSION
         value: '22'
+      # Postgres connection string, e.g. from a free Neon project (neon.tech).
+      # Render asks for this value when the blueprint is applied.
       - key: DATABASE_URL
-        fromDatabase:
-          name: devpulse-db
-          property: connectionString
-      # The internal connection string stays on Render's private network.
-      - key: DATABASE_SSL
-        value: 'false'
+        sync: false
       - key: JWT_SECRET
         generateValue: true
       - key: JWT_EXPIRY

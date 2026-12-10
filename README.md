@@ -131,7 +131,7 @@ tests/                      API and validation tests (node:test + supertest)
 
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/sajirhtml/devpulse)
 
-**Render:** the [`render.yaml`](render.yaml) blueprint creates the web service and a Postgres database, connects them, and generates `JWT_SECRET`. The server creates its tables on startup, so no manual setup is needed. To allow a browser frontend on another domain, set `CORS_ORIGIN` in the dashboard.
+**Render + Neon:** the [`render.yaml`](render.yaml) blueprint creates the web service and generates `JWT_SECRET`. For the database, create a free project at [neon.tech](https://neon.tech) (free Neon databases do not expire), copy its connection string, and paste it as `DATABASE_URL` when Render asks. The server creates its tables on startup, so no manual setup is needed. To allow a browser frontend on another domain, set `CORS_ORIGIN` in the dashboard.
 
 **Vercel:** [`vercel.json`](vercel.json) runs the app as a serverless function. Import the repo, set `DATABASE_URL`, `JWT_SECRET` and `CORS_ORIGIN`, then run `npm run db:init` once against the database.
 
